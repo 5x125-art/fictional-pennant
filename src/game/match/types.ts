@@ -174,7 +174,7 @@ export interface PitchingDecision {
   } | null;
 }
 export interface MatchResult {
-  readonly engineVersion: 9;
+  readonly engineVersion: 10;
   readonly status: "completed";
   readonly awayTeamId: string;
   readonly homeTeamId: string;
@@ -193,6 +193,8 @@ export interface MatchResult {
   readonly timeline: readonly MatchTimelineEntry[];
   readonly pitchingChanges: readonly PitchingChangeEvent[];
   readonly pitcherAppearances: readonly PitcherAppearance[];
+  readonly fielderChanges: readonly FielderChangeEvent[];
+  readonly finalLineups: Readonly<Record<Side, MatchLineup>>;
   readonly pitchingDecision: PitchingDecision;
   readonly fieldingByPlayerId: Readonly<Record<string, MatchFieldingStats>>;
   readonly earnedRunMethod: "reconstructedInningApproximation";
@@ -358,10 +360,55 @@ export interface PitcherAppearance {
   readonly exitTimelineIndex: number | null;
   readonly exit: Situation | null;
 }
+export interface MatchFielder extends MatchBatter {
+  readonly positionAptitudes: Fielder["positionAptitudes"];
+}
+export interface MatchLineupSlot {
+  readonly playerId: string;
+  /** 守備に就く前の代打には未確定の守備位置を保持する。 */
+  readonly position: LineupEntry["position"] | null;
+}
+export interface MatchLineup {
+  readonly battingOrder: readonly MatchLineupSlot[];
+  readonly appearedPlayerIds: readonly string[];
+  readonly removedPlayerIds: readonly string[];
+  readonly availableFielderIds: readonly string[];
+}
+export interface FielderChangeContext {
+  readonly before: Situation;
+  readonly plateAppearanceIndex: number;
+  readonly battingOrderSlot: number;
+  readonly teamId: string;
+  readonly lineup: MatchLineup;
+  readonly fieldingLineup: MatchLineup;
+  readonly activeFielders: readonly MatchFielder[];
+  readonly availableFielders: readonly MatchFielder[];
+  readonly batter: MatchBatter;
+  readonly pitcher: MatchPitcher;
+}
+export interface FieldingAssignment extends LineupEntry {
+  readonly battingOrderSlot: number;
+}
+export interface FielderChangeEvent {
+  readonly index: number;
+  readonly plateAppearanceIndex: number;
+  readonly before: Situation;
+  readonly after: Situation;
+  readonly teamId: string;
+  readonly reason: "explicitInstruction";
+  readonly kind: "pinchHit" | "fielding";
+  /** 同時に適用された打順ごとの差分。位置変更だけなら両選手IDは同一。 */
+  readonly changes: readonly {
+    readonly battingOrderSlot: number;
+    readonly previous: MatchLineupSlot;
+    readonly next: MatchLineupSlot;
+  }[];
+}
 export type MatchTimelineEntry =
   {readonly type: "plateAppearance"; readonly event: PlateAppearanceEvent} |
   {readonly type: "stealing"; readonly event: StealingEvent} |
-  {readonly type: "pitchingChange"; readonly event: PitchingChangeEvent};
+  {readonly type: "pitchingChange"; readonly event: PitchingChangeEvent} |
+  {readonly type: "fielderChange"; readonly event: FielderChangeEvent};
 export interface AIPitchingStrategy {
   /** 試合計算だけの積極度0〜1。保存型・正式チーム設定には接続しない。 */
   readonly aggression: number;
@@ -389,6 +436,10 @@ export interface AIPitchingAssessment {
   readonly candidates: readonly AIPitchingCandidateComparison[];
 }
 export interface MatchOptions {
+  /** 攻撃側の現在打順への交代。nullで続行。 */
+  readonly resolvePinchHitter?: (context: FielderChangeContext) => string | null;
+  /** 守備側の打順別配置を一括変更。空配列で続行。 */
+  readonly resolveFieldingChanges?: (context: FielderChangeContext) => readonly FieldingAssignment[];
   readonly autoPitching?: boolean;
   readonly pitchingStrategy?: AIPitchingStrategy;
   readonly resolvePitchingChange?: (context: PitchingChangeContext) => PitchingChangeDecision;

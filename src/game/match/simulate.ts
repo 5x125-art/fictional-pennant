@@ -1,4 +1,5 @@
-import type { Fielder, Pitcher, FieldPosition } from "../players/types";
+import { FielderLineup } from "./fielderLineup";
+import type { Pitcher } from "../players/types";
 import { SeededRandom } from "../random/seededRandom";
 import {
   estimatedPitchRanges,
@@ -6,7 +7,7 @@ import {
   simulationLimits,
   stealingConfig,
 } from "./config";
-import { defenseFielder, resolveDefense } from "./defense";
+import { resolveDefense } from "./defense";
 import { resolveBaserunning } from "./baserunning";
 import { stealingCandidates, resolveStealing, applyStealing } from "./stealing";
 import { EarnedRunReconstruction } from "./earnedRuns";
@@ -16,13 +17,15 @@ import { adjudicatePitchingDecisions } from "./pitchingDecisions";
 import { pitcherFatigueState } from "./fatigue";
 import { drawPlateAppearance } from "./probability";
 import { advanceRunners, isHit } from "./runners";
-import { matchBatter, matchPitcher, validateMatchInput } from "./validate";
+import { matchPitcher, validateMatchInput } from "./validate";
 import {
   MatchSimulationError,
   MatchInputError,
   playOutcomes,
   type Bases,
   type EndReason,
+  type FielderChangeEvent,
+  type FielderChangeContext,
   type HalfInningResult,
   type MatchBattingStats,
   type MatchInput,
@@ -31,12 +34,9 @@ import {
   type MatchResult,
   type MatchFieldingStats,
   type MatchTeamInput,
-  type DefenseFielder,
-  type ThrowingFielder,
   type PlateAppearanceEvent,
   type Side,
   type Situation,
-  type StealCatcher,
   type StealingEvent,
   type StealingContext,
   type MatchTimelineEntry,
@@ -102,6 +102,8 @@ export function simulateMatch(
     (options.resolveBaserunning !== undefined && typeof options.resolveBaserunning !== "function") ||
     (options.resolveStealing !== undefined && typeof options.resolveStealing !== "function") ||
     (options.resolvePitchingChange !== undefined && typeof options.resolvePitchingChange !== "function") ||
+    (options.resolvePinchHitter !== undefined && typeof options.resolvePinchHitter !== "function") ||
+    (options.resolveFieldingChanges !== undefined && typeof options.resolveFieldingChanges !== "function") ||
     (options.autoPitching !== undefined && typeof options.autoPitching !== "boolean")
   )
     throw new MatchInputError("打席判定オプションが不正です。");
@@ -111,42 +113,21 @@ export function simulateMatch(
     initialState = random.getState();
   const teams = { away: input.away, home: input.home };
   const index = new Map(input.players.map((p) => [p.id, p]));
-  const batters = {
-    away: input.away.battingOrder.map((e) =>
-      matchBatter(index.get(e.playerId) as Fielder),
-    ),
-    home: input.home.battingOrder.map((e) =>
-      matchBatter(index.get(e.playerId) as Fielder),
-    ),
-  };
-  const teamFielders = (team: MatchTeamInput) => {
-    const positions = new Map<FieldPosition, DefenseFielder>();
-    for (const entry of team.battingOrder) {
-      if (entry.position === "DH") continue;
-      positions.set(entry.position, defenseFielder(index.get(entry.playerId) as Fielder, entry.position));
-    }
-    return positions;
-  };
-  const teamThrows = (team: MatchTeamInput) => new Map<ThrowingFielder["position"], ThrowingFielder>(
-    team.battingOrder.filter(e => e.position === "LF" || e.position === "CF" || e.position === "RF").map(e => {
-      const p = index.get(e.playerId) as Fielder;
-      const position = e.position as ThrowingFielder["position"];
-      return [position, Object.freeze({id: p.id, position, arm: p.abilities.arm,
-        throwing: p.abilities.throwing, aptitude: p.positionAptitudes[position]})];
-    }));
-  const throwers = {away: teamThrows(input.away), home: teamThrows(input.home)};
-  const stealingRunners = new Map([...batters.away, ...batters.home].map(p => [p.id,
+  const lineups = {away: new FielderLineup(input.away, index), home: new FielderLineup(input.home, index)};
+  const benchFielders = [...teams.away.availablePlayerIds, ...teams.home.availablePlayerIds].flatMap(id => {
+    const p = index.get(id)!;
+    return p.kind === "fielder" ? [p] : [];
+  });
+  const stealingRunners = new Map(benchFielders.map(p => [p.id,
     Object.freeze({id: p.id, speed: p.abilities.speed, stealing: p.abilities.stealing})]));
-  const teamCatcher = (team: MatchTeamInput): StealCatcher => {
-    const p = index.get(team.battingOrder.find(e => e.position === "C")!.playerId) as Fielder;
-    return Object.freeze({id: p.id, position: "C", arm: p.abilities.arm, throwing: p.abilities.throwing, aptitude: p.positionAptitudes.C});
-  };
-  const catchers = {away: teamCatcher(input.away), home: teamCatcher(input.home)};
-  const speeds = new Map([...batters.away, ...batters.home].map(p => [p.id, p.abilities.speed]));
-  const fielders = { away: teamFielders(input.away), home: teamFielders(input.home) };
+  const speeds = new Map(benchFielders.map(p => [p.id, p.abilities.speed]));
   const fieldingStats: Record<string, Mutable<MatchFieldingStats>> = Object.create(null);
-  for (const side of ["away", "home"] as const) for (const f of fielders[side].values())
-    fieldingStats[f.id] = {chances: 0, hitsPrevented: 0, errors: 0, catchingErrors: 0, throwingErrors: 0};
+  const trackDefense = (lineup: FielderLineup) => {
+    for (const f of lineup.defense.values()) fieldingStats[f.id] ??=
+      {chances: 0, hitsPrevented: 0, errors: 0, catchingErrors: 0, throwingErrors: 0};
+  };
+  trackDefense(lineups.away);
+  trackDefense(lineups.home);
   const pitchers = {
     away: matchPitcher(index.get(input.away.startingPitcherId) as Pitcher),
     home: matchPitcher(index.get(input.home.startingPitcherId) as Pitcher),
@@ -163,7 +144,7 @@ export function simulateMatch(
     ),
     pitching: Record<string, Mutable<MatchPitchingStats>> = Object.create(null);
   for (const side of ["away", "home"] as const) {
-    for (const b of batters[side]) batting[b.id] = emptyBatting();
+    for (const b of lineups[side].activeFielders()) batting[b.id] = emptyBatting();
     pitching[pitchers[side].id] = emptyPitching();
   }
   const fatigueByPitcherId: Record<string, PitcherFatigueState> = Object.create(null);
@@ -174,6 +155,7 @@ export function simulateMatch(
     halves: HalfInningResult[] = [],
     events: PlateAppearanceEvent[] = [];
   const pitchingChanges: PitchingChangeEvent[] = [];
+  const fielderChanges: FielderChangeEvent[] = [];
   const stealingEvents: StealingEvent[] = [], timeline: MatchTimelineEntry[] = [];
   let finalState: Situation;
   const snapshot = (
@@ -207,7 +189,7 @@ export function simulateMatch(
     if (savePitcherId) pitching[savePitcherId].saves = 1;
     for (const id of holdPitcherIds) pitching[id].holds = 1;
     return {
-      engineVersion: 9,
+      engineVersion: 10,
       status: "completed",
       awayTeamId: teams.away.teamId,
       homeTeamId: teams.home.teamId,
@@ -225,6 +207,8 @@ export function simulateMatch(
       pitchingChanges,
       pitcherAppearances,
       pitchingDecision,
+      fielderChanges,
+      finalLineups: {away: lineups.away.snapshot(), home: lineups.home.snapshot()},
       fieldingByPlayerId: fieldingStats,
       earnedRunMethod: "reconstructedInningApproximation",
       finalState,
@@ -253,8 +237,41 @@ export function simulateMatch(
       const reconstruction = new EarnedRunReconstruction();
       let walkOff = false;
       while (outs < rules.outsPerHalf) {
-        const batter = batters[side][next[side]];
         let pitcher = pitchers[fielding];
+        const battingLineup = lineups[side], fieldingLineup = lineups[fielding];
+        const slot = next[side];
+        const beforeChange = options.resolvePinchHitter || options.resolveFieldingChanges
+          ? snapshot(inning, half, outs, bases) : undefined;
+        const context = (teamSide: Side): FielderChangeContext => {
+          const lineup = lineups[teamSide];
+          const lineupSnapshot = lineup.snapshot();
+          return Object.freeze({
+            before: beforeChange!, plateAppearanceIndex: events.length, battingOrderSlot: slot + 1,
+            teamId: teams[teamSide].teamId, lineup: lineupSnapshot,
+            fieldingLineup: teamSide === fielding ? lineupSnapshot : fieldingLineup.snapshot(),
+            activeFielders: lineup.activeFielders(),
+            availableFielders: lineup.availableFielders(), batter: battingLineup.batter(slot), pitcher,
+          });
+        };
+        const recordChange = (kind: FielderChangeEvent["kind"], teamSide: Side, changes: FielderChangeEvent["changes"]) => {
+          if (!changes.length) return;
+          for (const {next: entry} of changes) batting[entry.playerId] ??= emptyBatting();
+          const event: FielderChangeEvent = Object.freeze({
+            kind, changes, index: fielderChanges.length, plateAppearanceIndex: events.length,
+            teamId: teams[teamSide].teamId, before: beforeChange!, after: beforeChange!, reason: "explicitInstruction",
+          });
+          fielderChanges.push(event);
+          timeline.push({type: "fielderChange", event});
+        };
+        const fieldingChanges = fieldingLineup.field(options.resolveFieldingChanges
+          ? options.resolveFieldingChanges(context(fielding)) : []);
+        if (fieldingChanges.length) {
+          recordChange("fielding", fielding, fieldingChanges);
+          trackDefense(fieldingLineup);
+        }
+        if (options.resolvePinchHitter)
+          recordChange("pinchHit", side, battingLineup.pinchHit(slot, options.resolvePinchHitter(context(side))));
+        const batter = battingLineup.batter(slot);
         const appearance = pitcherAppearances.find(a => a.pitcherId === pitcher.id)!;
         if (!appearance.entry) {
           appearance.entry = snapshot(inning,half,outs,bases);
@@ -290,8 +307,8 @@ export function simulateMatch(
           const fatigueBeforeSteal = fatigueByPitcherId[pitcher.id];
           const stealBefore = snapshot(inning, half, outs, bases);
           const context: StealingContext = Object.freeze({plateAppearanceIndex: events.length, before: stealBefore,
-            batterId: batter.id, pitcherId: pitcher.id, catcher: catchers[fielding],
-            candidates: stealingCandidates(bases, outs, stealingRunners, catchers[fielding])});
+            batterId: batter.id, pitcherId: pitcher.id, catcher: fieldingLineup.catcher,
+            candidates: stealingCandidates(bases, outs, stealingRunners, fieldingLineup.catcher)});
           const {action, candidate} = resolveStealing(context, random, options.resolveStealing);
           const transition = applyStealing(bases, outs, candidate?.from ?? 1,
             action === "hold" ? {action} : {action, runnerId: candidate!.id});
@@ -349,7 +366,7 @@ export function simulateMatch(
         // 固定打席だけの注入は従来の規則テストを維持。守備テストは別途注入できる。
         const defended = options.resolvePlateAppearance && !options.resolveDefense
           ? {outcome: drawn, event: null}
-          : resolveDefense(drawn, fielders[fielding], random, events.length, options.resolveDefense);
+          : resolveDefense(drawn, fieldingLineup.defense, random, events.length, options.resolveDefense);
         if (defended.event) {
           const ds = fieldingStats[defended.event.fielder.id];
           ds.chances++;
@@ -361,7 +378,7 @@ export function simulateMatch(
         const moved = options.resolvePlateAppearance && !options.resolveBaserunning
           ? advanceRunners(bases, batter.id, defended.outcome, required, outs)
           : resolveBaserunning(bases, batter.id, defended.outcome, outs, required, speeds,
-              throwers[fielding], defended.event, random, events.length, options.resolveBaserunning);
+              fieldingLineup.throwers, defended.event, random, events.length, options.resolveBaserunning);
         const rbi = defended.outcome === "reachedOnError" ? 0 : moved.scoredPlayerIds.length;
         const scoredRuns = reconstruction.record(String(events.length), batter.id, moved,
           defended.outcome === "reachedOnError" ? drawn : moved.outcome,pitcher.id);

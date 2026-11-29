@@ -1,0 +1,74 @@
+{
+  "baseCommit": "c7e9f246bfa09bd81bbbfafb00c3f49d545c05c0",
+  "engineVersion": 10,
+  "worldSeed": 786421,
+  "seeds": "0..255",
+  "versionNineDigest": "6662c64bdf46e42ed40d5a3d1d4b89dcd621112c656195d71e02d109674fe03f",
+  "actualDigest": "6662c64bdf46e42ed40d5a3d1d4b89dcd621112c656195d71e02d109674fe03f",
+  "control": {
+    "pinchHits": 0,
+    "defensiveReplacements": 0,
+    "positionChanges": 0,
+    "newPlayers": 0,
+    "pinchPA": 0,
+    "pinchAB": 0,
+    "pinchH": 0,
+    "pinchBB": 0,
+    "pinchHBP": 0,
+    "pinchSF": 0,
+    "pinchRBI": 0,
+    "defenseBefore": {
+      "chances": 0,
+      "errors": 0
+    },
+    "defenseAfter": {
+      "chances": 0,
+      "errors": 0
+    },
+    "runs": 1845,
+    "plateAppearances": 19417,
+    "hits": 4338,
+    "awayWins": 135,
+    "homeWins": 116,
+    "ties": 5,
+    "extraInnings": 32,
+    "legalFinalLineups": 512,
+    "games": 256,
+    "runsPerTeamGame": 3.603515625,
+    "pinchAverage": null,
+    "pinchOBP": null
+  },
+  "changes": {
+    "pinchHits": 276,
+    "defensiveReplacements": 512,
+    "positionChanges": 42,
+    "newPlayers": 788,
+    "pinchPA": 276,
+    "pinchAB": 251,
+    "pinchH": 61,
+    "pinchBB": 25,
+    "pinchHBP": 0,
+    "pinchSF": 0,
+    "pinchRBI": 24,
+    "defenseBefore": {
+      "chances": 933,
+      "errors": 6
+    },
+    "defenseAfter": {
+      "chances": 254,
+      "errors": 0
+    },
+    "runs": 1834,
+    "plateAppearances": 19405,
+    "hits": 4333,
+    "awayWins": 134,
+    "homeWins": 117,
+    "ties": 5,
+    "extraInnings": 30,
+    "legalFinalLineups": 512,
+    "games": 256,
+    "runsPerTeamGame": 3.58203125,
+    "pinchAverage": 0.24302788844621515,
+    "pinchOBP": 0.3115942028985507
+  }
+}
