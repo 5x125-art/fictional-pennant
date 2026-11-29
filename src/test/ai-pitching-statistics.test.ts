@@ -62,7 +62,7 @@ it("同一ベンチ・256シードでAIなし／固定／AI、積極度0・0.5�
         const scheduled=c.before.inning===6&&c.currentStats.starts===1||c.before.inning===8&&c.currentPitcherId===firstRelief(c.fieldingTeamId)&&(c.before.bases.some(Boolean)||c.before.outs===2);
         return scheduled?{action:"change",pitcherId:c.availablePitchers[0].id}:{action:"continue"};
       }}:{autoPitching:mode==="ai",pitchingStrategy:{aggression}};
-      const r=simulateMatch(input,options);assertMatchAccounting(r);
+      const r=simulateMatch(input,{...options,autoFielders:false});assertMatchAccounting(r);
       recordDecisions(decisionTotals, r);
       if (r.innings.length > 9) recordDecisions(extraInnings, r);
       if (r.pitchingDecision.status === "provisional") count(provisionalReasons, r.pitchingDecision.reason);

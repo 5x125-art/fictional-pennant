@@ -174,7 +174,7 @@ export interface PitchingDecision {
   } | null;
 }
 export interface MatchResult {
-  readonly engineVersion: 11;
+  readonly engineVersion: 12;
   readonly status: "completed";
   readonly awayTeamId: string;
   readonly homeTeamId: string;
@@ -380,6 +380,8 @@ export interface FielderChangeContext {
   readonly battingOrderSlot: number;
   readonly teamId: string;
   readonly lineup: MatchLineup;
+  /** 未確定枠も含め、最後に確定した打順別の守備位置。 */
+  readonly preferredPositions: readonly LineupEntry["position"][];
   readonly fieldingLineup: MatchLineup;
   readonly activeFielders: readonly MatchFielder[];
   readonly availableFielders: readonly MatchFielder[];
@@ -412,7 +414,9 @@ interface FielderChangeDetails {
   readonly before: Situation;
   readonly after: Situation;
   readonly teamId: string;
-  readonly reason: "explicitInstruction";
+  readonly decisionSource: "ai" | "explicit";
+  readonly reason: "explicitInstruction" | AIFielderReason;
+  readonly ai?: AIFielderAssessment;
   /** 同時に適用された打順ごとの差分。位置変更だけなら両選手IDは同一。 */
   readonly changes: readonly FielderSlotChange[];
 }
@@ -456,7 +460,39 @@ export interface AIPitchingAssessment {
   readonly threshold: number;
   readonly candidates: readonly AIPitchingCandidateComparison[];
 }
+export interface AIFielderStrategy {
+  readonly aggression: number;
+}
+export type AIFielderReason =
+  "earlyInning" | "lowLeverage" | "noCandidates" | "reserveBench" | "smallImprovement" |
+  "noLegalDefense" | "platoonUpgrade" | "runnerUpgrade" | "defensiveUpgrade" | "completeDefense";
+export interface AIFielderCandidate {
+  readonly playerId: string;
+  readonly replacingPlayerId: string;
+  readonly battingOrderSlot: number;
+  readonly base?: PinchRunnerAssignment["base"];
+  readonly position?: FieldPosition;
+  readonly currentAbilities: Readonly<Record<string, number>>;
+  readonly candidateAbilities: Readonly<Record<string, number>>;
+  readonly currentValue: number;
+  readonly candidateValue: number;
+  readonly gain: number;
+  readonly threshold: number;
+  readonly defenseFeasible: boolean;
+  readonly additionalFielders: number | null;
+}
+export interface AIFielderAssessment<T = string | null | readonly PinchRunnerAssignment[] | readonly FieldingAssignment[]> {
+  readonly decision: T;
+  readonly reason: AIFielderReason;
+  readonly aggression: number;
+  readonly benchRemaining: number;
+  readonly lead: number;
+  readonly candidates: readonly AIFielderCandidate[];
+  readonly defensePlan: readonly FieldingAssignment[] | null;
+}
 export interface MatchOptions {
+  readonly autoFielders?: boolean;
+  readonly fielderStrategy?: AIFielderStrategy;
   /** 攻撃側の塁上走者を一括交代。空配列で続行。 */
   readonly resolvePinchRunners?: (context: PinchRunnerContext) => readonly PinchRunnerAssignment[];
   /** 攻撃側の現在打順への交代。nullで続行。 */

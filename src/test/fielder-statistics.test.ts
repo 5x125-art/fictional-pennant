@@ -43,8 +43,10 @@ it("各256試合で野手交代と版9互換性を検証", () => {
       legalFinalLineups: 0};
     for (let seed = 0; seed < 256; seed++) {
       const input = fielderFixture(seed, teams[seed % 12].id, teams[(seed % 12 + 1 + Math.floor(seed / 12) % 11) % 12].id);
-      const r = simulateMatch(input, substitute ? options : {});
-      baseline.update(JSON.stringify(r, (key, value) => key === "engineVersion" ? undefined : value) + "\n");
+      const r = simulateMatch(input, {...(substitute ? options : {}), autoFielders: false});
+      baseline.update(JSON.stringify(r, function (key, value) {
+        return key === "engineVersion" || (key === "decisionSource" && this.changes) ? undefined : value;
+      }) + "\n");
       assertMatchAccounting(r);
       if (!substitute) hash.update(JSON.stringify(r, (key, value) =>
         ["engineVersion", "fielderChanges", "finalLineups"].includes(key) ? undefined : value) + "\n");

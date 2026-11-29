@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { teams } from "../data/teams";
@@ -8,6 +9,7 @@ import { matchFixtureWorld } from "./helpers/matchFixture";
 
 it("各256試合で代走の利用と個人成績・投手記録の整合を比較", () => {
   const sample = (substitute: boolean) => {
+    const digest = createHash("sha256");
     const totals = {games: 256, appearances: 0, players: 0, bases: {1: 0, 2: 0, 3: 0},
       pinchRuns: 0, steals: 0, caughtStealing: 0, extraAdvances: 0, extraAdvanceOuts: 0,
       decisiveRuns: 0, responsibilitiesPreserved: 0, runs: 0, pitcherRunsAllowed: 0, earnedRuns: 0,
@@ -30,7 +32,8 @@ it("各256試合で代走の利用と個人成績・投手記録の整合を比�
         resolveFieldingChanges: c => c.lineup.battingOrder.flatMap((slot, i) => slot.position === null
           ? [{battingOrderSlot: i + 1, playerId: slot.playerId, position: input[side(c.teamId)].battingOrder[i].position}] : []),
       };
-      const r = simulateMatch(input, substitute ? options : {});
+      const r = simulateMatch(input, {...(substitute ? options : {}), autoFielders: false});
+      digest.update(JSON.stringify(r, function (key, value) { return key === "engineVersion" || (key === "decisionSource" && this.changes) ? undefined : value; }) + "\n");
       assertMatchAccounting(r);
       const used = new Set<string>();
       const active = new Set<string>();
@@ -85,6 +88,9 @@ it("各256試合で代走の利用と個人成績・投手記録の整合を比�
     expect(totals.earnedRuns).toBeLessThanOrEqual(totals.runs);
     expect(totals.wins).toBe(totals.awayWins + totals.homeWins);
     expect(totals.losses).toBe(totals.wins);
+    expect(digest.digest("hex")).toBe(substitute
+      ? "24c72702ed17e16e90dbe63f4d571a45465081a7bdd46faeb642fad729129d9e"
+      : "56de52256dc3985224ed5e8a33cd3234476b698dee2dbfb0052a1c9df1ff28bb");
     return {...totals, runsPerTeamGame: totals.runs / 512};
   };
   const control = sample(false), changes = sample(true);

@@ -16,3 +16,8 @@ export { pitcherFatigue, applyPitcherFatigue, pitcherFatigueState } from "./fati
 export { chooseAIPitchingChange, assessAIPitchingChange } from "./aiPitching";
 
 export { adjudicatePitchingDecisions } from "./pitchingDecisions";
+
+export {
+  assessAIPinchHitter, assessAIPinchRunners, assessAIFieldingChanges,
+  chooseAIPinchHitter, chooseAIPinchRunners, chooseAIFieldingChanges,
+} from "./aiFielders";

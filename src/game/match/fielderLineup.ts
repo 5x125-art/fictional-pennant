@@ -15,6 +15,7 @@ export class FielderLineup {
   private readonly players = new Map<string, Fielder>();
   private readonly batters = new Map<string, MatchBatter>();
   private readonly publicPlayers = new Map<string, MatchFielder>();
+  private lastPositions: readonly FieldingAssignment["position"][];
   private readonly dhIndex: number;
   readonly defense = new Map<FieldPosition, DefenseFielder>();
   readonly throwers = new Map<ThrowingFielder["position"], ThrowingFielder>();
@@ -22,6 +23,7 @@ export class FielderLineup {
 
   constructor(team: MatchTeamInput, index: ReadonlyMap<string, Player>) {
     this.slots = team.battingOrder.map(({playerId, position}) => Object.freeze({playerId, position}));
+    this.lastPositions = Object.freeze(team.battingOrder.map(e => e.position));
     this.used = new Set(this.slots.map(slot => slot.playerId));
     this.dhIndex = this.slots.findIndex(slot => slot.position === "DH");
     for (const id of team.availablePlayerIds) {
@@ -68,6 +70,18 @@ export class FielderLineup {
     return this.apply(next);
   }
 
+  get preferredPositions() {
+    return this.lastPositions;
+  }
+
+  get hasBench() {
+    return this.players.size > this.used.size;
+  }
+
+  get needsDefense() {
+    return this.slots.some(slot => slot.position === null);
+  }
+
   battingOrderSlot(id: string) {
     return this.slots.findIndex(slot => slot.playerId === id) + 1;
   }
@@ -96,7 +110,7 @@ export class FielderLineup {
 
   field(assignments: readonly FieldingAssignment[]) {
     if (!Array.isArray(assignments)) throw new MatchInputError("守備交代は配列で指定してください。");
-    if (!assignments.length && this.slots.every(slot => slot.position !== null)) return [];
+    if (!assignments.length && !this.needsDefense) return [];
     const next = [...this.slots];
     const changed = new Set<number>();
     for (const assignment of assignments) {
@@ -122,6 +136,7 @@ export class FielderLineup {
         throw new MatchInputError("適性のない守備位置への起用には対応していません。");
     }
     const changes = this.apply(next);
+    this.lastPositions = Object.freeze(next.map(slot => slot.position!));
     this.refreshDefense();
     return changes;
   }

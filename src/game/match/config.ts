@@ -160,3 +160,17 @@ export const aiPitchingConfig = {
     extra:{starter:-10, closer:14, setup:12, middle:10, long:8},
   },
 } as const;
+
+/** 野手交代の場面別比較用。保存する選手能力には適用しない。 */
+export const aiFielderConfig = {
+  defaultAggression: 0.5,
+  lateInning: 7,
+  criticalInning: 9,
+  pinchHit: {minimumGain: 18, aggressionDiscount: 10, lateDiscount: 3, scoringPositionDiscount: 3,
+    contact: 0.65, power: 0.30, trajectory: 1.25, maxLead: 1, maxDeficit: 3},
+  pinchRun: {minimumGain: 23, aggressionDiscount: 12, lateDiscount: 4, stealWeight: 0.35,
+    blockedStealWeight: 0.10, maxDeficit: 2},
+  defense: {minimumGain: 19, aggressionDiscount: 13, lateDiscount: 3, maxLead: 3,
+    battingPenalty: 0.22, catching: 0.40, throwing: 0.20, aptitude: 0.25, arm: 0.15},
+  reserve: {early: 1, tieBeforeNinth: 2, lowBenchPenalty: 3, extraPlayerPenalty: 6, scarceCoveragePenalty: 3},
+} as const;

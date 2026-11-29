@@ -21,10 +21,10 @@ it("同じベンチ・256シードで続投と明示継投シナリオを比較"
         const scheduled=c.before.inning===6&&c.currentStats.starts===1 || c.before.inning===8&&c.currentPitcherId===firstRelief(c.fieldingTeamId)&&(c.before.bases.some(Boolean)||c.before.outs===2);
         return scheduled ? {action:"change",pitcherId:c.availablePitchers[0].id} : {action:"continue"};
       };
-      const r=simulateMatch(input,{resolvePitchingChange});assertMatchAccounting(r);
+      const r=simulateMatch(input,{resolvePitchingChange,autoFielders:false});assertMatchAccounting(r);
       if(!useChanges){
         // 続投コールバック自体も乱数・結果を変えない。
-        const absent=simulateMatch(input,{autoPitching:false});
+        const absent=simulateMatch(input,{autoPitching:false,autoFielders:false});
         expect(r).toEqual(absent);
       }
       runs+=r.score.away+r.score.home;extras+=Number(r.innings.length>9);draws+=Number(r.winnerTeamId===null);

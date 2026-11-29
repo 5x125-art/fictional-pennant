@@ -1,9 +1,11 @@
+import { assessAIFieldingChanges, assessAIPinchHitter, assessAIPinchRunners, validateAIFielderStrategy } from "./aiFielders";
 import { FielderLineup } from "./fielderLineup";
 import type { Pitcher } from "../players/types";
 import { SeededRandom } from "../random/seededRandom";
 import {
   estimatedPitchRanges,
   matchRules as rules,
+  aiFielderConfig,
   simulationLimits,
   stealingConfig,
 } from "./config";
@@ -25,6 +27,7 @@ import {
   type Bases,
   type EndReason,
   type FielderChangeEvent,
+  type AIFielderAssessment,
   type FielderChangeContext,
   type HalfInningResult,
   type MatchBattingStats,
@@ -105,10 +108,13 @@ export function simulateMatch(
     (options.resolvePinchRunners !== undefined && typeof options.resolvePinchRunners !== "function") ||
     (options.resolvePinchHitter !== undefined && typeof options.resolvePinchHitter !== "function") ||
     (options.resolveFieldingChanges !== undefined && typeof options.resolveFieldingChanges !== "function") ||
+    (options.autoFielders !== undefined && typeof options.autoFielders !== "boolean") ||
     (options.autoPitching !== undefined && typeof options.autoPitching !== "boolean")
   )
     throw new MatchInputError("打席判定オプションが不正です。");
   if (options.pitchingStrategy !== undefined) validateAIPitchingStrategy(options.pitchingStrategy);
+  if (options.fielderStrategy !== undefined) validateAIFielderStrategy(options.fielderStrategy);
+  const autoFielders = options.autoFielders ?? !options.resolvePlateAppearance;
   const autoPitching = options.autoPitching ?? !options.resolvePlateAppearance;
   const random = new SeededRandom(input.seed),
     initialState = random.getState();
@@ -190,7 +196,7 @@ export function simulateMatch(
     if (savePitcherId) pitching[savePitcherId].saves = 1;
     for (const id of holdPitcherIds) pitching[id].holds = 1;
     return {
-      engineVersion: 11,
+      engineVersion: 12,
       status: "completed",
       awayTeamId: teams.away.teamId,
       homeTeamId: teams.home.teamId,
@@ -241,7 +247,10 @@ export function simulateMatch(
         let pitcher = pitchers[fielding];
         const battingLineup = lineups[side], fieldingLineup = lineups[fielding];
         const slot = next[side];
-        const beforeChange = options.resolvePinchHitter || options.resolveFieldingChanges || options.resolvePinchRunners
+        const lateFielders = autoFielders && inning >= aiFielderConfig.lateInning;
+        const autoDefense = autoFielders && (fieldingLineup.needsDefense || (lateFielders && fieldingLineup.hasBench && appearances === 0));
+        const beforeChange = options.resolvePinchHitter || options.resolveFieldingChanges || options.resolvePinchRunners ||
+          (lateFielders && battingLineup.hasBench) || autoDefense
           ? snapshot(inning, half, outs, bases) : undefined;
         const context = (teamSide: Side): FielderChangeContext => {
           const lineup = lineups[teamSide];
@@ -249,13 +258,14 @@ export function simulateMatch(
           return Object.freeze({
             before: beforeChange!, plateAppearanceIndex: events.length, battingOrderSlot: slot + 1,
             teamId: teams[teamSide].teamId, lineup: lineupSnapshot,
+            preferredPositions: lineup.preferredPositions,
             fieldingLineup: teamSide === fielding ? lineupSnapshot : fieldingLineup.snapshot(),
             activeFielders: lineup.activeFielders(),
             availableFielders: lineup.availableFielders(), batter: battingLineup.batter(slot), pitcher,
           });
         };
         const recordChange = (teamSide: Side, details: Pick<FielderChangeEvent, "changes"> &
-          ({kind: "pinchHit" | "fielding"} | Pick<Extract<FielderChangeEvent, {kind: "pinchRun"}>, "kind" | "runnerChanges">)) => {
+          ({kind: "pinchHit" | "fielding"} | Pick<Extract<FielderChangeEvent, {kind: "pinchRun"}>, "kind" | "runnerChanges">), ai?: AIFielderAssessment) => {
           const {changes} = details;
           if (!changes.length) return;
           for (const {next: entry} of changes) batting[entry.playerId] ??= emptyBatting();
@@ -263,20 +273,26 @@ export function simulateMatch(
             ...details, index: fielderChanges.length, plateAppearanceIndex: events.length,
             teamId: teams[teamSide].teamId, before: beforeChange!,
             after: details.kind === "pinchRun" ? snapshot(inning, half, outs, bases) : beforeChange!,
-            reason: "explicitInstruction",
+            reason: ai?.reason ?? "explicitInstruction", decisionSource: ai ? "ai" : "explicit", ...(ai ? {ai} : {}),
           });
           fielderChanges.push(event);
           timeline.push({type: "fielderChange", event});
         };
+        const fieldingAssessment = autoDefense && !options.resolveFieldingChanges
+          ? assessAIFieldingChanges(context(fielding), options.fielderStrategy) : undefined;
         const fieldingChanges = fieldingLineup.field(options.resolveFieldingChanges
-          ? options.resolveFieldingChanges(context(fielding)) : []);
+          ? options.resolveFieldingChanges(context(fielding)) : fieldingAssessment?.decision ?? []);
         if (fieldingChanges.length) {
-          recordChange(fielding, {kind: "fielding", changes: fieldingChanges});
+          recordChange(fielding, {kind: "fielding", changes: fieldingChanges}, fieldingAssessment);
           trackDefense(fieldingLineup);
         }
-        if (options.resolvePinchHitter)
-          recordChange(side, {kind: "pinchHit", changes: battingLineup.pinchHit(slot, options.resolvePinchHitter(context(side)))});
-        if (options.resolvePinchRunners) {
+        const hitAssessment = lateFielders && battingLineup.hasBench && !options.resolvePinchHitter
+          ? assessAIPinchHitter(context(side), options.fielderStrategy) : undefined;
+        if (options.resolvePinchHitter || hitAssessment?.decision) {
+          const id = options.resolvePinchHitter ? options.resolvePinchHitter(context(side)) : hitAssessment!.decision;
+          recordChange(side, {kind: "pinchHit", changes: battingLineup.pinchHit(slot, id)}, hitAssessment);
+        }
+        if (options.resolvePinchRunners || (lateFielders && battingLineup.hasBench && bases.some(Boolean))) {
           const responsibilities = new Map(reconstruction.activeResponsibilities.map(runner => [runner.playerId, runner]));
           const runners = ([1, 2, 3] as const).flatMap(base => {
             const playerId = bases[base - 1];
@@ -285,16 +301,18 @@ export function simulateMatch(
               responsibility: responsibilities.get(playerId)!,
             })];
           });
-          const assignments = options.resolvePinchRunners(Object.freeze({
-            ...context(side), runners: Object.freeze(runners),
-          }));
+          const runnerContext = Object.freeze({...context(side), runners: Object.freeze(runners)});
+          const runAssessment = !options.resolvePinchRunners
+            ? assessAIPinchRunners(runnerContext, options.fielderStrategy) : undefined;
+          const assignments = options.resolvePinchRunners
+            ? options.resolvePinchRunners(runnerContext) : runAssessment!.decision;
           const changes = battingLineup.pinchRun(bases, assignments);
           if (changes.length) {
             const runnerChanges = reconstruction.replaceRunners(assignments);
             const nextBases: [string | null, string | null, string | null] = [...bases];
             for (const change of runnerChanges) nextBases[change.base - 1] = change.after.playerId;
             bases = nextBases;
-            recordChange(side, {kind: "pinchRun", changes, runnerChanges});
+            recordChange(side, {kind: "pinchRun", changes, runnerChanges}, runAssessment);
           }
         }
         const batter = battingLineup.batter(slot);

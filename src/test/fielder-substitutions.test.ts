@@ -233,6 +233,7 @@ it("通常抽選は先発野手ではなく代打の打撃能力で変化する"
   } : p);
   const low = withAbility(0), high = withAbility(100);
   const options: MatchOptions = {
+    autoFielders: false,
     resolvePinchHitter: c => at(c, 0) ? awayFirst : null,
     resolveFieldingChanges: c => c.lineup.battingOrder[0].position === null ? [assign(1, awayFirst, "C")] : [],
   };
