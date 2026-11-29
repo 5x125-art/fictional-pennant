@@ -35,6 +35,7 @@ it("各256試合で野手交代と版9互換性を検証", () => {
   const hash = createHash("sha256");
   const world = JSON.stringify(matchFixtureWorld);
   const sample = (substitute: boolean) => {
+    const baseline = createHash("sha256");
     const totals = {pinchHits: 0, defensiveReplacements: 0, positionChanges: 0, newPlayers: 0,
       pinchPA: 0, pinchAB: 0, pinchH: 0, pinchBB: 0, pinchHBP: 0, pinchSF: 0, pinchRBI: 0,
       defenseBefore: {chances: 0, errors: 0}, defenseAfter: {chances: 0, errors: 0},
@@ -43,6 +44,7 @@ it("各256試合で野手交代と版9互換性を検証", () => {
     for (let seed = 0; seed < 256; seed++) {
       const input = fielderFixture(seed, teams[seed % 12].id, teams[(seed % 12 + 1 + Math.floor(seed / 12) % 11) % 12].id);
       const r = simulateMatch(input, substitute ? options : {});
+      baseline.update(JSON.stringify(r, (key, value) => key === "engineVersion" ? undefined : value) + "\n");
       assertMatchAccounting(r);
       if (!substitute) hash.update(JSON.stringify(r, (key, value) =>
         ["engineVersion", "fielderChanges", "finalLineups"].includes(key) ? undefined : value) + "\n");
@@ -105,6 +107,9 @@ it("各256試合で野手交代と版9互換性を検証", () => {
       totals.extraInnings += Number(r.innings.length > 9);
     }
     const obpDenominator = totals.pinchAB + totals.pinchBB + totals.pinchHBP + totals.pinchSF;
+    expect(baseline.digest("hex")).toBe(substitute
+      ? "c393b42bc25c94f0ba5518e952c67ec776cc3e14982f58dcc804011acf11635b"
+      : "56de52256dc3985224ed5e8a33cd3234476b698dee2dbfb0052a1c9df1ff28bb");
     return {...totals, games: 256, runsPerTeamGame: totals.runs / 512,
       pinchAverage: totals.pinchAB ? totals.pinchH / totals.pinchAB : null,
       pinchOBP: obpDenominator ? (totals.pinchH + totals.pinchBB + totals.pinchHBP) / obpDenominator : null};

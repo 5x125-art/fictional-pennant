@@ -102,6 +102,7 @@ export function simulateMatch(
     (options.resolveBaserunning !== undefined && typeof options.resolveBaserunning !== "function") ||
     (options.resolveStealing !== undefined && typeof options.resolveStealing !== "function") ||
     (options.resolvePitchingChange !== undefined && typeof options.resolvePitchingChange !== "function") ||
+    (options.resolvePinchRunners !== undefined && typeof options.resolvePinchRunners !== "function") ||
     (options.resolvePinchHitter !== undefined && typeof options.resolvePinchHitter !== "function") ||
     (options.resolveFieldingChanges !== undefined && typeof options.resolveFieldingChanges !== "function") ||
     (options.autoPitching !== undefined && typeof options.autoPitching !== "boolean")
@@ -189,7 +190,7 @@ export function simulateMatch(
     if (savePitcherId) pitching[savePitcherId].saves = 1;
     for (const id of holdPitcherIds) pitching[id].holds = 1;
     return {
-      engineVersion: 10,
+      engineVersion: 11,
       status: "completed",
       awayTeamId: teams.away.teamId,
       homeTeamId: teams.home.teamId,
@@ -240,7 +241,7 @@ export function simulateMatch(
         let pitcher = pitchers[fielding];
         const battingLineup = lineups[side], fieldingLineup = lineups[fielding];
         const slot = next[side];
-        const beforeChange = options.resolvePinchHitter || options.resolveFieldingChanges
+        const beforeChange = options.resolvePinchHitter || options.resolveFieldingChanges || options.resolvePinchRunners
           ? snapshot(inning, half, outs, bases) : undefined;
         const context = (teamSide: Side): FielderChangeContext => {
           const lineup = lineups[teamSide];
@@ -253,12 +254,16 @@ export function simulateMatch(
             availableFielders: lineup.availableFielders(), batter: battingLineup.batter(slot), pitcher,
           });
         };
-        const recordChange = (kind: FielderChangeEvent["kind"], teamSide: Side, changes: FielderChangeEvent["changes"]) => {
+        const recordChange = (teamSide: Side, details: Pick<FielderChangeEvent, "changes"> &
+          ({kind: "pinchHit" | "fielding"} | Pick<Extract<FielderChangeEvent, {kind: "pinchRun"}>, "kind" | "runnerChanges">)) => {
+          const {changes} = details;
           if (!changes.length) return;
           for (const {next: entry} of changes) batting[entry.playerId] ??= emptyBatting();
           const event: FielderChangeEvent = Object.freeze({
-            kind, changes, index: fielderChanges.length, plateAppearanceIndex: events.length,
-            teamId: teams[teamSide].teamId, before: beforeChange!, after: beforeChange!, reason: "explicitInstruction",
+            ...details, index: fielderChanges.length, plateAppearanceIndex: events.length,
+            teamId: teams[teamSide].teamId, before: beforeChange!,
+            after: details.kind === "pinchRun" ? snapshot(inning, half, outs, bases) : beforeChange!,
+            reason: "explicitInstruction",
           });
           fielderChanges.push(event);
           timeline.push({type: "fielderChange", event});
@@ -266,11 +271,32 @@ export function simulateMatch(
         const fieldingChanges = fieldingLineup.field(options.resolveFieldingChanges
           ? options.resolveFieldingChanges(context(fielding)) : []);
         if (fieldingChanges.length) {
-          recordChange("fielding", fielding, fieldingChanges);
+          recordChange(fielding, {kind: "fielding", changes: fieldingChanges});
           trackDefense(fieldingLineup);
         }
         if (options.resolvePinchHitter)
-          recordChange("pinchHit", side, battingLineup.pinchHit(slot, options.resolvePinchHitter(context(side))));
+          recordChange(side, {kind: "pinchHit", changes: battingLineup.pinchHit(slot, options.resolvePinchHitter(context(side)))});
+        if (options.resolvePinchRunners) {
+          const responsibilities = new Map(reconstruction.activeResponsibilities.map(runner => [runner.playerId, runner]));
+          const runners = ([1, 2, 3] as const).flatMap(base => {
+            const playerId = bases[base - 1];
+            return playerId === null ? [] : [Object.freeze({
+              base, battingOrderSlot: battingLineup.battingOrderSlot(playerId),
+              responsibility: responsibilities.get(playerId)!,
+            })];
+          });
+          const assignments = options.resolvePinchRunners(Object.freeze({
+            ...context(side), runners: Object.freeze(runners),
+          }));
+          const changes = battingLineup.pinchRun(bases, assignments);
+          if (changes.length) {
+            const runnerChanges = reconstruction.replaceRunners(assignments);
+            const nextBases: [string | null, string | null, string | null] = [...bases];
+            for (const change of runnerChanges) nextBases[change.base - 1] = change.after.playerId;
+            bases = nextBases;
+            recordChange(side, {kind: "pinchRun", changes, runnerChanges});
+          }
+        }
         const batter = battingLineup.batter(slot);
         const appearance = pitcherAppearances.find(a => a.pitcherId === pitcher.id)!;
         if (!appearance.entry) {

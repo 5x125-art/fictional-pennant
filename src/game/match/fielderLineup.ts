@@ -5,7 +5,7 @@ import { matchBatter } from "./validate";
 import {
   MatchInputError, type DefenseFielder, type FielderChangeEvent, type FieldingAssignment,
   type MatchBatter, type MatchFielder, type MatchLineup, type MatchLineupSlot, type MatchTeamInput,
-  type StealCatcher, type ThrowingFielder,
+  type Bases, type PinchRunnerAssignment, type StealCatcher, type ThrowingFielder,
 } from "./types";
 
 export class FielderLineup {
@@ -68,6 +68,32 @@ export class FielderLineup {
     return this.apply(next);
   }
 
+  battingOrderSlot(id: string) {
+    return this.slots.findIndex(slot => slot.playerId === id) + 1;
+  }
+
+  pinchRun(bases: Bases, assignments: readonly PinchRunnerAssignment[]) {
+    if (!Array.isArray(assignments)) throw new MatchInputError("代走指示は配列で指定してください。");
+    if (!assignments.length) return [];
+    const next = [...this.slots];
+    const usedBases = new Set<number>();
+    const replacements = new Set<string>();
+    for (const assignment of assignments) {
+      if (!assignment || ![1, 2, 3].includes(assignment.base) ||
+          typeof assignment.runnerId !== "string" || bases[assignment.base - 1] !== assignment.runnerId ||
+          usedBases.has(assignment.base)) throw new MatchInputError("代走の元走者または塁が不正・重複しています。");
+      const slot = this.battingOrderSlot(assignment.runnerId);
+      if (!slot) throw new MatchInputError("元走者が現在の打順にいません。");
+      const id = assignment.replacementId;
+      this.requireBench(id);
+      if (replacements.has(id)) throw new MatchInputError("代走選手が重複しています。");
+      usedBases.add(assignment.base);
+      replacements.add(id);
+      next[slot - 1] = Object.freeze({playerId: id, position: slot - 1 === this.dhIndex ? "DH" : null});
+    }
+    return this.apply(next);
+  }
+
   field(assignments: readonly FieldingAssignment[]) {
     if (!Array.isArray(assignments)) throw new MatchInputError("守備交代は配列で指定してください。");
     if (!assignments.length && this.slots.every(slot => slot.position !== null)) return [];
@@ -91,7 +117,7 @@ export class FielderLineup {
         new Set(next.map(slot => slot.position)).size !== next.length)
       throw new MatchInputError("守備配置の野手または守備位置が重複しています。");
     for (const {playerId, position} of next) {
-      if (position === null) throw new MatchInputError("代打出場後の守備位置を確定してください。");
+      if (position === null) throw new MatchInputError("代打・代走出場後の守備位置を確定してください。");
       if (position !== "DH" && this.players.get(playerId)!.positionAptitudes[position] < minimumStartingAptitude)
         throw new MatchInputError("適性のない守備位置への起用には対応していません。");
     }
