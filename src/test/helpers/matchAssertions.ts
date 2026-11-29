@@ -12,7 +12,8 @@ export function assertMatchAccounting(result: MatchResult) {
     const teamId = side === "away" ? result.awayTeamId : result.homeTeamId;
     const logs = result.events.filter((e) => e.battingTeamId === teamId);
     const steals = result.stealingEvents.filter(e => e.battingTeamId === teamId);
-    const ids = [...new Set(logs.map((e) => e.batterId))];
+    const ids = result.finalLineups[side].appearedPlayerIds;
+    expect(result.finalLineups[side].battingOrder).toHaveLength(9);
     const stats = ids.map((id) => result.battingByPlayerId[id]);
     expect(sum(stats.map((s) => s.runs))).toBe(result.score[side]);
     expect(sum(stats.map((s) => s.runsBattedIn))).toBe(sum(logs.map(e => e.runsBattedIn)));
@@ -65,7 +66,7 @@ export function assertMatchAccounting(result: MatchResult) {
   paTimeline.forEach((entry,i) => expect(entry.event).toBe(result.events[i]));
   stealingTimeline.forEach((entry,i) => expect(entry.event).toBe(result.stealingEvents[i]));
   for (const [id,stat] of Object.entries(result.pitchingByPlayerId)) {
-    const logs = result.timeline.filter(e => e.type !== "pitchingChange").filter(e => e.event.pitcherId === id);
+    const logs = result.timeline.filter(e => e.type === "plateAppearance" || e.type === "stealing").filter(e => e.event.pitcherId === id);
     const plate = result.events.filter(e => e.pitcherId === id);
     expect(stat.outs).toBe(sum(logs.map(e => e.event.outsRecorded)));
     expect(stat.hitsAllowed).toBe(plate.filter(e => ["single","double","triple","homeRun"].includes(e.outcome)).length);
@@ -112,7 +113,8 @@ export function assertMatchAccounting(result: MatchResult) {
       expect(e.outgoingPitcherId).not.toBe(e.incomingPitcherId);
       expect(e.responsibilities.map(r => r.playerId).sort()).toEqual(e.before.bases.filter(Boolean).sort());
       expect(result.timeline[i+1]?.type).not.toBe("pitchingChange");
-      expect(result.timeline[i+1]?.event.pitcherId).toBe(e.incomingPitcherId);
+      const next = result.timeline[i+1];
+      expect(next && next.type !== "fielderChange" && next.event.pitcherId).toBe(e.incomingPitcherId);
     }
     if (entry.type === "stealing") {
       const e = entry.event;
@@ -135,7 +137,8 @@ export function assertMatchAccounting(result: MatchResult) {
         if (result.timeline[i+1]) expect(result.timeline[i+1].event.before.half !== before.half || result.timeline[i+1].event.before.inning !== before.inning).toBe(true);
       } else {
         expect(result.timeline[i+1]?.type).toBe("plateAppearance");
-        expect(result.timeline[i+1]?.event.batterId).toBe(e.batterId);
+        const next = result.timeline[i+1];
+        expect(next?.type === "plateAppearance" && next.event.batterId).toBe(e.batterId);
       }
     }
   }

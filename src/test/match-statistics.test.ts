@@ -31,7 +31,7 @@ it("全12球団・256シードの試合で集計整合と得点環境を確認�
     const input = matchFixture(seed, away, home),
       result = simulateMatch(input);
     behaviorHashes.push(createHash("sha256").update(JSON.stringify(result,(key,value) =>
-      ["engineVersion","pitchingChanges","pitcherAppearances","pitchingDecision","scoredRuns","responsibilities"].includes(key) ? undefined : value)).digest("hex"));
+      ["fielderChanges","finalLineups","engineVersion","pitchingChanges","pitcherAppearances","pitchingDecision","scoredRuns","responsibilities"].includes(key) ? undefined : value)).digest("hex"));
     for (const e of result.events) {
       const period = e.inning >= 7 ? late : early;
       period.plateAppearances++; period.runs += e.scoredPlayerIds.length;

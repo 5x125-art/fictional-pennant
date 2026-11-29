@@ -69,7 +69,7 @@ it("同一ベンチ・256シードでAIなし／固定／AI、積極度0・0.5�
       if (r.pitchingDecision.status === "unadjudicated") count(unadjudicatedReasons, r.pitchingDecision.reason);
       earlyStarterExits += r.pitcherAppearances.filter(a => a.starter && a.exit &&
         r.pitchingByPlayerId[a.pitcherId].outs < 15).length;
-      hashes.push(createHash("sha256").update(JSON.stringify(versionEightProjection(r),(key,value)=>["engineVersion","currentPitcher","currentAppearance","decisionSource","ai"].includes(key)?undefined:value)).digest("hex"));
+      hashes.push(createHash("sha256").update(JSON.stringify(versionEightProjection(r),(key,value)=>["fielderChanges","finalLineups","engineVersion","currentPitcher","currentAppearance","decisionSource","ai"].includes(key)?undefined:value)).digest("hex"));
       runs+=r.score.away+r.score.home;extras+=Number(r.innings.length>9);draws+=Number(r.winnerTeamId===null);
       for(const b of Object.values(r.battingByPlayerId)){hits+=b.hits;atBats+=b.atBats;hr+=b.homeRuns;walks+=b.walks;ks+=b.strikeouts;pa+=b.plateAppearances;}
       for(const a of r.pitcherAppearances){const p=r.pitchingByPlayerId[a.pitcherId];appearances++;pitcherRuns+=p.runsAllowed;earned+=p.earnedRuns;if(a.starter){starters+=p.pitches;count(starterExitInnings,a.exit?String(a.exit.inning):"completed");}else{reliefPitches+=p.pitches;reliefs++;count(roleAppearances,a.role);count(rolePitches,a.role,p.pitches);if(a.role==="closer"&&a.entry!.inning<7)earlyClosers++;}}
