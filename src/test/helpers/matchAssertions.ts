@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import type { MatchResult } from "../../game/match/types";
+import type { MatchResult, RunnerResponsibility } from "../../game/match/types";
 const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 export function assertMatchAccounting(result: MatchResult) {
   expect(result.events.length).toBe(
@@ -98,6 +98,7 @@ export function assertMatchAccounting(result: MatchResult) {
   }
   expect(result.stealingEvents.map(e => e.index)).toEqual(result.stealingEvents.map((_,i) => i));
   let completedAppearances = 0;
+  let active: readonly RunnerResponsibility[] = [];
   for (let i = 0; i < result.timeline.length; i++) {
     const entry = result.timeline[i], previous = result.timeline[i-1];
     const before = entry.event.before;
@@ -105,6 +106,35 @@ export function assertMatchAccounting(result: MatchResult) {
     else expect(entry.event.plateAppearanceIndex).toBe(completedAppearances);
     if (previous && previous.event.after.inning === before.inning && previous.event.after.half === before.half)
       expect(before).toEqual(previous.event.after);
+    else active = [];
+    if (entry.type === "fielderChange") {
+      const e = entry.event;
+      if (e.kind === "pinchRun") {
+        const expectedBases = [...before.bases];
+        for (const runner of e.runnerChanges) {
+          expect(runner.before.playerId).toBe(before.bases[runner.base - 1]);
+          expect(runner.after).toEqual({...runner.before, playerId: runner.after.playerId});
+          expect(runner.after.playerId).not.toBe(runner.before.playerId);
+          expect(active).toContainEqual(runner.before);
+          expect(e.changes.some(c => c.previous.playerId === runner.before.playerId &&
+            c.next.playerId === runner.after.playerId)).toBe(true);
+          expectedBases[runner.base - 1] = runner.after.playerId;
+        }
+        expect(e.after).toEqual({...before, bases: expectedBases});
+        active = active.map(r => e.runnerChanges.find(change => change.before.token === r.token)?.after ?? r);
+      } else {
+        expect(e.after).toBe(before);
+      }
+    }
+    if (entry.type !== "fielderChange") {
+      const remaining = entry.event.responsibilities;
+      const scored = entry.type === "plateAppearance" ? entry.event.scoredRuns : [];
+      for (const runner of [...remaining, ...scored]) {
+        const existing = active.find(r => r.token === runner.token);
+        if (existing) expect(runner).toEqual(existing);
+      }
+      active = remaining;
+    }
     if (entry.type === "pitchingChange") {
       const e = entry.event;
       expect(e.after).toBe(e.before);
@@ -144,6 +174,7 @@ export function assertMatchAccounting(result: MatchResult) {
   }
   expect(new Set(result.pitcherAppearances.map(a => a.pitcherId)).size).toBe(result.pitcherAppearances.length);
   expect(Object.keys(result.pitchingByPlayerId).sort()).toEqual(result.pitcherAppearances.map(a => a.pitcherId).sort());
+  expect(result.timeline.filter(e => e.type === "fielderChange").map(e => e.event)).toEqual(result.fielderChanges);
   expect(result.timeline.filter(e => e.type === "pitchingChange").map(e => e.event)).toEqual(result.pitchingChanges);
   const {status, winPitcherId, lossPitcherId, savePitcherId, holdPitcherIds} = result.pitchingDecision;
   expect(status).not.toBe("unadjudicated");

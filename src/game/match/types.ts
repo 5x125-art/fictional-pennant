@@ -174,7 +174,7 @@ export interface PitchingDecision {
   } | null;
 }
 export interface MatchResult {
-  readonly engineVersion: 10;
+  readonly engineVersion: 11;
   readonly status: "completed";
   readonly awayTeamId: string;
   readonly homeTeamId: string;
@@ -365,7 +365,7 @@ export interface MatchFielder extends MatchBatter {
 }
 export interface MatchLineupSlot {
   readonly playerId: string;
-  /** 守備に就く前の代打には未確定の守備位置を保持する。 */
+  /** 守備に就く前の代打・代走には未確定の守備位置を保持する。 */
   readonly position: LineupEntry["position"] | null;
 }
 export interface MatchLineup {
@@ -389,20 +389,41 @@ export interface FielderChangeContext {
 export interface FieldingAssignment extends LineupEntry {
   readonly battingOrderSlot: number;
 }
-export interface FielderChangeEvent {
+export interface PinchRunnerAssignment {
+  readonly base: 1 | 2 | 3;
+  readonly runnerId: string;
+  readonly replacementId: string;
+}
+export interface PinchRunnerContext extends FielderChangeContext {
+  readonly runners: readonly {
+    readonly base: PinchRunnerAssignment["base"];
+    readonly battingOrderSlot: number;
+    readonly responsibility: RunnerResponsibility;
+  }[];
+}
+export interface FielderSlotChange {
+  readonly battingOrderSlot: number;
+  readonly previous: MatchLineupSlot;
+  readonly next: MatchLineupSlot;
+}
+interface FielderChangeDetails {
   readonly index: number;
   readonly plateAppearanceIndex: number;
   readonly before: Situation;
   readonly after: Situation;
   readonly teamId: string;
   readonly reason: "explicitInstruction";
-  readonly kind: "pinchHit" | "fielding";
   /** 同時に適用された打順ごとの差分。位置変更だけなら両選手IDは同一。 */
-  readonly changes: readonly {
-    readonly battingOrderSlot: number;
-    readonly previous: MatchLineupSlot;
-    readonly next: MatchLineupSlot;
-  }[];
+  readonly changes: readonly FielderSlotChange[];
+}
+export type FielderChangeEvent = FielderChangeDetails & (
+  {readonly kind: "pinchHit" | "fielding"} |
+  {readonly kind: "pinchRun"; readonly runnerChanges: readonly PinchRunnerChange[]}
+);
+export interface PinchRunnerChange {
+  readonly base: PinchRunnerAssignment["base"];
+  readonly before: RunnerResponsibility;
+  readonly after: RunnerResponsibility;
 }
 export type MatchTimelineEntry =
   {readonly type: "plateAppearance"; readonly event: PlateAppearanceEvent} |
@@ -436,6 +457,8 @@ export interface AIPitchingAssessment {
   readonly candidates: readonly AIPitchingCandidateComparison[];
 }
 export interface MatchOptions {
+  /** 攻撃側の塁上走者を一括交代。空配列で続行。 */
+  readonly resolvePinchRunners?: (context: PinchRunnerContext) => readonly PinchRunnerAssignment[];
   /** 攻撃側の現在打順への交代。nullで続行。 */
   readonly resolvePinchHitter?: (context: FielderChangeContext) => string | null;
   /** 守備側の打順別配置を一括変更。空配列で続行。 */

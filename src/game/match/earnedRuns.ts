@@ -1,6 +1,6 @@
 import { advanceOnHit } from "./baserunning";
 import { advanceRunners, type PlayTransition } from "./runners";
-import { MatchSimulationError, type RunnerResponsibility, type Bases, type PlateAppearanceOutcome } from "./types";
+import { MatchSimulationError, type RunnerResponsibility, type Bases, type PinchRunnerAssignment, type PinchRunnerChange, type PlateAppearanceOutcome } from "./types";
 
 /** 失策なし仮想イニングと実得点の打席トークンを照合する暫定判定。正式記録員の裁定ではない。 */
 export class EarnedRunReconstruction {
@@ -14,6 +14,22 @@ export class EarnedRunReconstruction {
 
   get activeResponsibilities(): readonly RunnerResponsibility[] {
     return Object.freeze([...this.actualRunners.values()].map(token => this.responsible.get(token)!));
+  }
+
+  /** 実選手IDだけを変更し、仮想イニングのトークンと責任投手を保持する。 */
+  replaceRunners(assignments: readonly PinchRunnerAssignment[]): readonly PinchRunnerChange[] {
+    const changes = assignments.map(({base, runnerId, replacementId}) => {
+      const token = this.actualRunners.get(runnerId);
+      const before = token === undefined ? undefined : this.responsible.get(token);
+      if (!before) throw new MatchSimulationError("代走の出塁トークンが存在しません。");
+      return Object.freeze({base, before, after: Object.freeze({...before, playerId: replacementId})});
+    });
+    for (const {before, after} of changes) {
+      this.actualRunners.delete(before.playerId);
+      this.actualRunners.set(after.playerId, after.token);
+      this.responsible.set(after.token, after);
+    }
+    return Object.freeze(changes);
   }
 
   record(token: string, batterId: string, play: PlayTransition, errorFreeOutcome: PlateAppearanceOutcome, pitcherId: string): readonly RunnerResponsibility[] {
